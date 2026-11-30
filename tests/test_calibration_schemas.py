@@ -77,7 +77,7 @@ class TestGoldCaseSchema:
 
 class TestCalibrationReportSchema:
     def test_parses(self, report):
-        assert report["calibration_report_version"] == "1.0"
+        assert report["calibration_report_version"] == "1.1"
         assert report["serialization"] == "json"
 
     def test_runs_per_case_is_three(self, report):
@@ -99,6 +99,7 @@ class TestCalibrationReportSchema:
             "report_version", "validator", "artifact_type", "role", "judge",
             "run_date", "case_count", "runs_per_case", "gate_agreement",
             "false_pass_count", "stability_flips", "kappa", "verdict", "gates",
+            "inputs",
         ]:
             assert name in fields, f"missing field {name}"
             assert fields[name].get("required") is True
@@ -120,7 +121,7 @@ class TestCalibrationReportSchema:
 
 class TestCalibrationLockSchema:
     def test_parses(self, lock):
-        assert lock["calibration_lock_version"] == "1.0"
+        assert lock["calibration_lock_version"] == "1.1"
         assert lock["path"] == "calibration.lock"
         assert lock["serialization"] == "json"  # ratified 2026-08-12
 
@@ -130,15 +131,24 @@ class TestCalibrationLockSchema:
         for name in [
             "prompt_sha256", "model", "gate_agreement",
             "false_pass_count", "calibrated_at", "report_ref",
+            "expires_at", "inputs",
         ]:
             assert name in fields, f"missing field {name}"
             assert fields[name].get("required") is True
+
+    def test_lock_ttl_is_seven_days(self, lock):
+        # FR-025, decided by Todd 2026-11-29: drift was seen across a 14-day
+        # gap under a pinned model id, so the lock must expire inside it.
+        assert lock["ttl_days"] == 7
+
+    def test_inputs_is_path_to_sha_map(self, lock):
+        assert lock["fields"]["inputs"]["type"] == "map"
 
     def test_constraints_cover_key_rules(self, lock):
         ids = {c["id"] for c in lock["constraints"]}
         for expected in [
             "hash_compare_only", "recalibration_triggers",
             "measures_never_corrects", "conductor_precondition",
-            "committed_artifact",
+            "committed_artifact", "kit_ci_expiry_warns",
         ]:
             assert expected in ids, f"missing constraint {expected}"
