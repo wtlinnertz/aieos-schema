@@ -1,4 +1,4 @@
-# AIEOS Validator Calibration Lock — v1.0
+# AIEOS Validator Calibration Lock — v1.1
 #
 # FR-014 slice 2: the deterministic CI contract. One JSON file per kit repo,
 # at kit root, mapping each LLM-backed validator to the judge identity it was
@@ -6,9 +6,14 @@
 # hashes against it — ZERO LLM calls on the check path. This is the recursion
 # guard: the meta-check stays deterministic, no judge judges the judge.
 #
-# The expensive gold-set run happens only on three triggers: judge model
-# change, validator prompt change, schedule. Any of the first two makes the
-# lock stale by construction (the stored hashes no longer match reality).
+# The expensive gold-set run happens only on these triggers: judge model
+# change, validator prompt change, a change to any other judged input (spec,
+# template the judge receives, gold set), or lock expiry. Each makes the lock
+# stale by construction (stored hashes or the expiry no longer match reality).
+#
+# v1.1 (FR-025, 2026-11-29): adds inputs (every file the verdict depends on)
+# and expires_at. The 2026-08 variance work found judge drift across a 14-day
+# gap under a pinned model id, which no hash can see; hence the expiry.
 #
 # Serialization is JSON at kit root (ratified 2026-08-12) — the .aieos/lock
 # precedent: machine-compared, human-diffable, no hand-editing invited.
@@ -19,13 +24,14 @@
 # References: roadmap FR-014; FR-014 build spec (ratified 2026-08-12);
 # slice 4 consumes this via the conductor precondition (decision 6).
 
-calibration_lock_version: "1.0"
+calibration_lock_version: "1.1"
 record_name: "Validator Calibration Lock"
 path: "calibration.lock"          # kit root, one per kit repo
 serialization: json
+ttl_days: 7                        # expires_at = calibrated_at + ttl_days (Todd, 2026-11-29)
 
 # Top-level JSON structure:
-#   { "lock_version": "1.0",
+#   { "lock_version": "1.1",
 #     "validators": { "<validator>": { <entry fields below> }, ... } }
 structure:
   lock_version:
@@ -73,14 +79,44 @@ fields:
     required: true
     description: "Path to the calibration report (evidence) this entry summarizes."
 
+  expires_at:
+    type: string
+    format: date-time
+    required: true
+    description: >
+      ISO 8601 UTC, written by the calibrator as calibrated_at + ttl_days.
+      Checkers compare the clock against it and need no TTL constant of
+      their own. At or past it, the entry is stale (reason expired).
+
+  inputs:
+    type: map
+    required: true
+    description: >
+      Repo-relative path (from the kit root, forward slashes) -> sha256 of
+      the file's UTF-8 content with CRLF/CR normalized to LF. Lists every
+      file the verdict depends on: the validator spec, the template when
+      the judge receives it, and every gold-set file the run read (case
+      YAMLs, input fixtures, upstream artifacts). FR-025.
+      A listed file that is missing or hashes differently = stale (reason
+      input_changed). Checkers hash the listed paths; they hold no rule
+      about which files a validator reads.
+
 constraints:
   - id: hash_compare_only
     rule: >
       Staleness = (live prompt sha != prompt_sha256) or (configured judge
-      model != model). String equality, no network, no LLM. This exact
-      check is what kit-ci (slice 3) and the conductor (slice 4) call.
+      model != model) or (any inputs entry missing or hashing differently)
+      or (now >= expires_at). String and time comparison, no network, no
+      LLM. This exact check is what kit-ci (slice 3) and the conductor
+      (slice 4) call.
   - id: recalibration_triggers
-    rule: "Recalibrate on judge model change, validator prompt change, or schedule — nothing else forces a paid run."
+    rule: "Recalibrate on judge model change, validator prompt change, any inputs change, or expiry — nothing else forces a paid run."
+  - id: kit_ci_expiry_warns
+    rule: >
+      Per-push kit-ci warns on expiry and fails on every other staleness
+      reason (Todd, 2026-11-29): an aging lock must not turn unrelated PRs
+      red. The harness check and the conductor treat expiry as stale like
+      any other reason, so unattended walks still refuse.
   - id: measures_never_corrects
     rule: >
       Calibration measures the judge; it never corrects artifacts and never

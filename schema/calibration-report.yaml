@@ -1,4 +1,4 @@
-# AIEOS Validator Calibration Report — v1.0
+# AIEOS Validator Calibration Report — v1.1
 #
 # FR-014 slice 2: the output of one calibration run of one validator against
 # its gold set. The report is evidence — committed beside the gold set,
@@ -16,7 +16,7 @@
 #
 # References: roadmap FR-014; FR-014 build spec (ratified 2026-08-12), G-9.
 
-calibration_report_version: "1.0"
+calibration_report_version: "1.1"
 record_name: "Validator Calibration Report"
 path: "tests/gold/<artifact-type>/reports/<validator>-<run_date>.json"
 serialization: json                                  # machine-produced evidence
@@ -112,6 +112,18 @@ fields:
     type: map
     required: true
     description: "Per-gate matrix: gate name -> {agreements, total, false_pass, flips}."
+
+  inputs:
+    type: map
+    required: true
+    description: >
+      Repo-relative path (from the kit root, forward slashes) -> sha256 of
+      the file's UTF-8 content with CRLF/CR normalized to LF. Lists every
+      file the verdict depends on: the validator spec, the template when
+      the judge receives it, and every gold-set file the run read (case
+      YAMLs, input fixtures, upstream artifacts). FR-025.
+      Copied into the lock entry, so a lock always names exactly what was
+      measured.
 
 constraints:
   - id: kappa_never_gates
